@@ -33,7 +33,7 @@ export interface Entry {
 export type EntryFields = Pick<Entry, "scope" | "key" | "kind" | "title" | "content" | "evidence" | "pinned" | "author">;
 
 // expectedRevision is the revision being replaced; leave it out to create a new entry.
-export type Write = EntryFields & { expectedRevision?: number };
+export type Write = Omit<EntryFields, "evidence"> & { evidence?: string[]; expectedRevision?: number };
 
 export type WriteResult = { ok: true; entry: Entry } | { ok: false; current: Entry | null };
 
@@ -245,7 +245,7 @@ export class Store {
 			.transaction((): WriteResult => {
 				const current = this.find(write.scope, write.key);
 				if (current?.revision !== write.expectedRevision) return { ok: false, current };
-				return { ok: true, entry: this.save({ ...write, retired: false }, current) };
+				return { ok: true, entry: this.save({ ...write, evidence: write.evidence ?? current?.evidence ?? [], retired: false }, current) };
 			})
 			.immediate();
 	}

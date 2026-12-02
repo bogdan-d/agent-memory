@@ -11,7 +11,7 @@ const INSTRUCTIONS =
 	"overview and its usage guidance in your context. If it is missing, call recall with no query before using the other tools.";
 
 // Saving rules live here rather than in the session overview: MCP tools are deferred, so these load only when an agent saves.
-const REMEMBER = `Create an entry, or revise the one with the same scope and key. Revising requires expected_revision and replaces every field.
+const REMEMBER = `Create an entry, or revise the one with the same scope and key. Revising requires expected_revision. Omit evidence to keep the existing sources.
 
 Save only what is applicable and durable:
 - applicable: it would directly change how an agent works in a future session, such as an approach the user corrected or confirmed, a standing preference, or a finding that took real investigation.
@@ -23,7 +23,7 @@ How to write it:
 - Look for an existing entry first and revise it instead of adding a duplicate. Retire entries that turn out to be wrong.
 - Keep one fact per entry. Write the rule or fact directly and concisely, refer to the user as "the user", and put dates and sources in evidence rather than the content. For corrections and decisions, add the reason in one sentence. Label your own interpretations as yours.
 - Start the title with the feature, service or system the entry concerns, such as "Billing: invoices are generated nightly", so agents working on something else can skip it from the title alone.
-- Retire a handoff when you pick it up.
+- For a handoff, the title is all the next agent sees at startup. Use "project · task name — next action or blocker", for example "shop-api · invoice import — verify row counts before retrying step 3". Use the feature or task name the user would recognize. The task name alone usually takes 2–4 words. Keep a longer name when it helps distinguish the work. Put the details in the body. Retire a handoff when you pick it up.
 
 Groups let related repositories share entries. When an entry applies to several related repositories that are not in a group yet, tell the user and offer to create one with assign_group. Create or change a group only after the user agrees.`;
 
@@ -72,12 +72,15 @@ export function createServer(store: Store): McpServer {
 		"get",
 		{
 			description: "Fetch complete entries by id, including retired ones.",
-			inputSchema: { ids: z.array(z.number().int().positive()).min(1).max(20) },
+			inputSchema: {
+				ids: z.array(z.number().int().positive()).min(1).max(20),
+				include_evidence: z.boolean().default(false).describe("Include saved sources when you need to verify an entry or follow a reference."),
+			},
 			annotations: { readOnlyHint: true },
 		},
-		({ ids }) => {
+		({ ids, include_evidence }) => {
 			const entries = store.get(ids);
-			return entries.length ? text(renderEntries(entries)) : failure(`No entries with ids ${ids.join(", ")}.`);
+			return entries.length ? text(renderEntries(entries, include_evidence)) : failure(`No entries with ids ${ids.join(", ")}.`);
 		},
 	);
 

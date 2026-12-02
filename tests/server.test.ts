@@ -28,16 +28,20 @@ test("an MCP client can save, recall, hit a revision conflict, retire, and share
 	try {
 		expect((await client.listTools()).tools.map((tool) => tool.name).sort()).toEqual(["assign_group", "get", "recall", "register_project", "remember", "retire"]);
 
-		const saved = await call("remember", entry);
+		const saved = await call("remember", { ...entry, evidence: ["inspector-source"] });
 		expect(saved.isError).toBe(false);
 		expect(saved.text).toContain("by test-client");
+		expect(saved.text).not.toContain("inspector-source");
 
 		const conflict = await call("remember", { ...entry, content: "Spaces." });
 		expect(conflict.isError).toBe(true);
 		expect(conflict.text).toContain("expected_revision=1");
+		expect(conflict.text).not.toContain("inspector-source");
 
 		expect((await call("remember", { ...entry, content: "Spaces.", expected_revision: 1 })).text).toContain("rev 2");
-		expect((await call("recall", { query: "which indentation: spaces?" })).text).toContain("Spaces.");
+		const recalled = await call("recall", { query: "which indentation: spaces?" });
+		expect(recalled.text).toContain("Spaces.");
+		expect(recalled.text).not.toContain("inspector-source");
 
 		// Outside a git repository there is no project to save to.
 		const outside = await call("remember", { ...entry, scope: "project" });
@@ -45,6 +49,10 @@ test("an MCP client can save, recall, hit a revision conflict, retire, and share
 		expect(outside.text).toContain("register_project");
 
 		const id = Number(/\[(\d+)\]/.exec(saved.text)?.[1]);
+		const fetched = await call("get", { ids: [id] });
+		expect(fetched.text).toContain("Spaces.");
+		expect(fetched.text).not.toContain("inspector-source");
+		expect((await call("get", { ids: [id], include_evidence: true })).text).toContain("evidence: inspector-source");
 		expect((await call("retire", { id })).text).toContain("RETIRED");
 		expect((await call("recall", { query: "spaces" })).text).toContain("No matching entries.");
 

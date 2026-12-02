@@ -38,10 +38,11 @@ test("revising needs the current revision, and history keeps every version", () 
 	const blind = store.remember(write({ content: "Overwrite" }));
 	expect(blind).toEqual({ ok: false, current: created.entry });
 
-	const revised = store.remember(write({ content: "Use the sync task.", expectedRevision: 1 }));
+	const revised = store.remember(write({ content: "Use the sync task.", evidence: undefined, expectedRevision: 1 }));
 	if (!revised.ok) throw new Error("revise failed");
 	expect(revised.entry.revision).toBe(2);
 	expect(revised.entry.id).toBe(created.entry.id);
+	expect(revised.entry.evidence).toEqual(["docs/staging.md"]);
 
 	const stale = store.remember(write({ content: "Stale", expectedRevision: 1 }));
 	expect(stale.ok).toBe(false);

@@ -10,7 +10,7 @@ When you learn something durable that would change how an agent works in a futur
 
 const day = (iso: string) => iso.slice(0, 10);
 
-export function renderEntry(entry: Entry): string {
+export function renderEntry(entry: Entry, includeEvidence = false): string {
 	const meta = [
 		entry.scope,
 		`key ${entry.key}`,
@@ -23,14 +23,14 @@ export function renderEntry(entry: Entry): string {
 	return [
 		`### [${entry.id}] ${entry.title}`,
 		meta.join(" · "),
-		...(entry.evidence.length ? [`evidence: ${entry.evidence.join("; ")}`] : []),
+		...(includeEvidence && entry.evidence.length ? [`evidence: ${entry.evidence.join("; ")}`] : []),
 		"",
 		entry.content,
 	].join("\n");
 }
 
-export function renderEntries(entries: Entry[]): string {
-	return entries.map(renderEntry).join("\n\n");
+export function renderEntries(entries: Entry[], includeEvidence = false): string {
+	return entries.map((entry) => renderEntry(entry, includeEvidence)).join("\n\n");
 }
 
 // Outside a project, names the projects that have memory, so an agent asked about one can reach it.
@@ -50,8 +50,8 @@ export interface Overview {
 	omitted: number;
 }
 
-// Session overview: usage guidance, then open handoffs and pinned entries in full and everything else as a
-// one-line index grouped by scope. Entries that would exceed the budget are cut, with a pointer to recall; otherwise the list
+// Session overview: usage guidance, then handoff titles, full pinned entries and an index grouped by scope.
+// Entries that would exceed the budget are cut, with a pointer to recall; otherwise the list
 // says it is complete, so agents fetch with get instead of searching. Leave out the guidance when the agent already
 // has it, such as when it reads another project's overview.
 export function overview(
@@ -74,14 +74,17 @@ export function overview(
 	// A heading is only written together with the block after it, so a cut never leaves one dangling.
 	type Block = { type: "heading" | "entry" | "line"; text: string };
 	const heading = (text: string): Block => ({ type: "heading", text });
+	const indexLine = (entry: Entry): Block => ({
+		type: "line",
+		text: `- [${entry.id}] ${entry.title.replace(/\s+/gu, " ")}${entry.kind === "hypothesis" ? " (unverified)" : ""}`,
+	});
 	const blocks: Block[] = [
-		...(handoffs.length ? [heading("## Open handoffs"), ...handoffs.map((entry): Block => ({ type: "entry", text: renderEntry(entry) }))] : []),
+		...(handoffs.length ? [heading("## Open handoffs"), ...handoffs.map(indexLine)] : []),
 		...(pinned.length ? [heading("## Pinned"), ...pinned.map((entry): Block => ({ type: "entry", text: renderEntry(entry) }))] : []),
 		...(rest.length ? [heading("## Other entries")] : []),
 		...[...index].flatMap(([scope, list]) => [
 			heading(`### ${scope}`),
-			// Titles already read as rules or observations; only an unverified entry needs saying so.
-			...list.map((entry): Block => ({ type: "line", text: `- [${entry.id}] ${entry.title}${entry.kind === "hypothesis" ? " (unverified)" : ""}` })),
+			...list.map(indexLine),
 		]),
 	];
 
@@ -115,6 +118,6 @@ export function renderOverview(...args: Parameters<typeof overview>): string {
 export function renderExport(entries: Entry[]): string {
 	const scopes = [...new Set(entries.map((entry) => entry.scope))].sort();
 	return scopes
-		.map((scope) => `# ${scope}\n\n${renderEntries(entries.filter((entry) => entry.scope === scope))}`)
+		.map((scope) => `# ${scope}\n\n${renderEntries(entries.filter((entry) => entry.scope === scope), true)}`)
 		.join("\n\n");
 }

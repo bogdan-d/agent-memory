@@ -31,12 +31,13 @@ An entry has a scope, a stable key, a kind, a title, content of at most 4,000 ch
 | `fact` | Verified observation |
 | `decision` | Stated by the user |
 | `hypothesis` | Unverified |
-| `handoff` | Unfinished work for another agent or session; retired when picked up |
+| `handoff` | Unfinished work for another agent or session. Use `project · task name — next action or blocker`. The task name alone usually takes 2–4 words. Keep a longer feature name when it helps identify the work. Retire the handoff when picked up. |
 
 - **Revisions:** writing the same scope and key revises the entry. A revision must name the revision it replaces, so two agents cannot overwrite each other, and every revision is kept in history.
 - **Retiring:** a retired entry leaves search and the overview but keeps its history, and can be revived by writing its key again.
 - **Search:** full text over key, title and content, ranked toward titles, with word stemming. It returns at most eight entries.
-- **Overview:** the usage guidance, then open handoffs and pinned entries in full, then the other entries one line each, grouped by scope with the project's own first; only hypotheses are marked, as unverified. When everything fits, it says the list is complete, so agents fetch entries with `get` instead of searching; the guidance asks for at most one `recall` per task.
+- **Overview:** open handoffs appear first, one title and ID per line, even when pinned. Other pinned entries include their full content. The remaining entries appear one line each, grouped by scope with the project's own first. Hypotheses are marked as unverified. When everything fits, agents fetch relevant entries by ID with `get`. If entries were omitted, the overview directs agents to `recall`.
+- **Evidence:** source references are available in the tree inspector and the Markdown export. Agents can request them with `get` by setting `include_evidence` to `true`. Startup and recall omit them. Keep anything the next agent needs to act in the entry body. Revising an entry without supplying evidence preserves its sources.
 
 Saving is left to the agent, following the rules in the `remember` tool description, which load only when the agent saves: save only what is applicable and durable, revise instead of duplicating, and never store secrets or what the repository already records. Nothing prompts the agent at the end of a turn.
 
@@ -128,7 +129,7 @@ Theme follows the system and can be switched to light or dark. The server listen
 | Tool | Behavior |
 |---|---|
 | `recall` | With a query, searches the project, group and global scopes. Without one, returns the overview. Reads another project when given its ID; that project's overview leaves out the usage guidance, which the agent already has. |
-| `get` | Complete entries by ID, including retired ones. |
+| `get` | Fetch entries by ID, including retired ones. Set `include_evidence` to `true` for their saved sources. |
 | `remember` | Creates an entry, or revises the one with the same scope and key. Revising requires `expected_revision`; a mismatch is refused and returns the current entry. |
 | `retire` | Retires an entry. Used for obsolete facts and picked-up handoffs. |
 | `register_project` | Gives a folder outside git its own project memory. Agents call it only after you agree. |

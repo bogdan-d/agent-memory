@@ -19,7 +19,7 @@ const fields = {
 	pinned: rememberShape.pinned,
 };
 
-// Revising from the inspector keeps the scope and key; every other field is replaced.
+// The inspector edits the entry in place. Moving it to a new scope is a separate action.
 const reviseInput = z.object({ ...fields, expected_revision: z.number().int().positive() });
 const createInput = z.object({ ...fields, scope: z.string(), key: rememberShape.key });
 const moveInput = z.object({ scope: z.string(), expected_revision: z.number().int().positive() });

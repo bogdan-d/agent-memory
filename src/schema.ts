@@ -28,9 +28,9 @@ export const rememberShape = {
 	evidence: z
 		.array(z.string().trim().min(1).max(300))
 		.max(10)
-		.default([])
-		.describe("Where this comes from: repository-relative paths, commits, URLs, ticket IDs, or 'user decision'."),
-	pinned: z.boolean().default(false).describe("Show the full entry at every session start. Reserve for essentials."),
+		.optional()
+		.describe("Sources for verification, such as commits, URLs or ticket IDs. Omit to keep existing evidence on revision."),
+	pinned: z.boolean().default(false).describe("Show the full entry at session start. Handoffs always appear as one line."),
 	expected_revision: z
 		.number()
 		.int()
