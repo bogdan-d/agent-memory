@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import { groupName, KINDS, type Kind } from "./schema";
-import type { Overview } from "./render";
+import type { OverviewPreview } from "./tree";
 import type { Entry, Project, Scope } from "./store";
 
 const $ = <T extends Element>(id: string) => document.getElementById(id) as unknown as T;
@@ -1049,16 +1049,20 @@ function countsLine(node: TreeNode) {
 	return el("p", { className: "meta", textContent: countText(node) });
 }
 
+function overviewSize(estimatedTokens: number) {
+	return el("div", { className: "meta", textContent: `Full overview · ≈${estimatedTokens.toLocaleString()} tokens (o200k_base)` });
+}
+
 function budgetSummary(project: Project | null, onUpdate?: () => void) {
 	const source = project ? ["global", project.group && `group:${project.group}`, `project:${project.id}`].filter(Boolean).join(" + ") : "global only";
 	const line = el("div", { className: "budget", textContent: "Loading…" });
 	const summary = el("div", { className: "budget-summary" }, el("h2", { textContent: "Session-start budget" }), line, el("small", { textContent: source }));
-	void fetchOverview(project).then(({ budget, used, omitted }) => {
+	void fetchOverview(project).then(({ budget, used, omitted, estimatedTokens }) => {
 		if (!summary.isConnected) return;
 		const percentFull = budget ? 100 * used / budget : 100;
 		line.dataset.level = percentFull >= 90 ? "low" : percentFull >= 75 ? "tight" : "ample";
 		line.textContent = `${Math.round(percentFull)}% full · ${(budget - used).toLocaleString()} of ${budget.toLocaleString()} characters free`;
-		summary.append(el("div", { className: omitted ? "cut" : "meta", textContent: omitted ? `${plural(omitted, "overview line", "overview lines")} omitted` : "All overview entries fit" }));
+		summary.append(overviewSize(estimatedTokens), el("div", { className: omitted ? "cut" : "meta", textContent: omitted ? `${plural(omitted, "overview line", "overview lines")} omitted` : "All overview entries fit" }));
 		onUpdate?.();
 	}, () => {
 		line.textContent = "Session-start budget unavailable";
@@ -1155,7 +1159,7 @@ function showScope(node: TreeNode) {
 
 // The session-start overview of a project, or with null, of a folder that is not a registered project.
 function fetchOverview(project: Project | null) {
-	return api<Overview>(project ? `/api/projects/${encodeURIComponent(project.id)}/overview` : "/api/overview");
+	return api<OverviewPreview>(project ? `/api/projects/${encodeURIComponent(project.id)}/overview` : "/api/overview");
 }
 
 async function showOverview(project: Project | null) {
@@ -1165,7 +1169,7 @@ async function showOverview(project: Project | null) {
 	if (selected !== id || panelView !== "overview") return;
 	const back = el("button", { textContent: "Back", onclick: closePanelView });
 	if (typeof result === "string") return panel.replaceChildren(el("p", { className: "error", textContent: result }), back);
-	const { text, used, budget, omitted } = result;
+	const { text, used, budget, omitted, estimatedTokens } = result;
 	const percent = Math.round((used / budget) * 100);
 	panel.replaceChildren(
 		el("h1", { textContent: project ? `Session start in ${project.id}` : "Session start outside a project" }),
@@ -1175,6 +1179,7 @@ async function showOverview(project: Project | null) {
 		}),
 		el("meter", { min: 0, max: budget, value: used, low: budget * 0.75, high: budget * 0.9, optimum: 0 }),
 		el("p", { className: "meta", textContent: `Entries use ${used.toLocaleString()} of ${budget.toLocaleString()} characters (${percent}%).` }),
+		overviewSize(estimatedTokens),
 		omitted
 			? el("p", { className: "warning", textContent: `${plural(omitted, "line was", "lines were")} cut. Agents here see those entries only if recall finds them.` })
 			: el("p", { className: "meta", textContent: `Nothing is cut; ${(budget - used).toLocaleString()} characters left.` }),

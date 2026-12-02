@@ -3,7 +3,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Store, type Entry, type Project } from "../src/store";
-import { tree } from "../src/tree";
+import { tree, type OverviewPreview } from "../src/tree";
+import { encode } from "gpt-tokenizer/encoding/o200k_base";
 
 test("the tree page lists projects and regroups them, validating group names and refusing other origins", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "agent-memory-"));
@@ -39,16 +40,21 @@ test("the tree page lists projects and regroups them, validating group names and
 			["web", null],
 			["api", "shop"],
 		]);
+		// A memory can quote a tokenizer marker literally, including in the shared global scope.
+		store.remember({ scope: "global", key: "marker", kind: "fact", title: "Literal <|endoftext|>", content: "Example.", evidence: [], pinned: false, author: "test" });
 		// The overview is the one the project's agents get at session start.
 		store.remember({ scope: "group:shop", key: "deploy", kind: "fact", title: "Deploy with make", content: "make deploy", evidence: [], pinned: false, author: "test" });
-		const overview = (await (await fetch(url("/api/projects/api/overview"))).json()) as { text: string; omitted: number };
+		const overview = (await (await fetch(url("/api/projects/api/overview"))).json()) as OverviewPreview;
 		expect(overview.text).toContain("Project: api · group: shop");
 		expect(overview.text).toMatch(/### group:shop\n- \[\d+\] Deploy with make\n/);
 		expect(overview.omitted).toBe(0);
 		expect((await fetch(url("/api/projects/nope/overview"))).status).toBe(404);
-		const outside = (await (await fetch(url("/api/overview"))).json()) as { text: string };
+		const outside = (await (await fetch(url("/api/overview"))).json()) as OverviewPreview;
 		expect(outside.text).toContain("Project: none here");
 		expect(outside.text).not.toContain("Deploy with make");
+		for (const preview of [overview, outside]) {
+			expect(preview.estimatedTokens).toBe(encode(preview.text, { disallowedSpecial: new Set() }).length);
+		}
 
 		// A new group exists as soon as a project is put in it, and becomes a scope entries can use.
 		await regroup("web", { group: "new-group" });

@@ -1,9 +1,13 @@
 import { z } from "zod";
 import { readScopes } from "./project";
-import { overview } from "./render";
+import { overview, type Overview } from "./render";
 import { groupName, rememberShape } from "./schema";
-import type { Scope, Store } from "./store";
+import type { Project, Scope, Store } from "./store";
 import page from "./tree.html";
+
+export interface OverviewPreview extends Overview {
+	estimatedTokens: number;
+}
 
 const AUTHOR = "inspector";
 
@@ -32,6 +36,14 @@ export function tree(store: Store, port = 0): Bun.Server<undefined> {
 		return !write || request.headers.get("origin") === `http://${host}`;
 	};
 	const entryAt = (id: string) => store.get([Number(id)])[0];
+
+	async function overviewResponse(project: Project | null, known: Project[]): Promise<Response> {
+		const result = overview(project, known, store.list(readScopes(project)));
+		const { countTokens } = await import("gpt-tokenizer/encoding/o200k_base");
+		// Memories may quote tokenizer markers. Count them as ordinary text.
+		const estimatedTokens = countTokens(result.text, { disallowedSpecial: new Set() });
+		return Response.json({ ...result, estimatedTokens } satisfies OverviewPreview);
+	}
 
 	// Scopes a new entry may use: global, every group, every registered project.
 	const scopes = (): Scope[] => {
@@ -65,7 +77,7 @@ export function tree(store: Store, port = 0): Bun.Server<undefined> {
 			// The session-start overview for a folder that is not a registered project.
 			"/api/overview": {
 				GET: (request) =>
-					allowed(request, false) ? Response.json(overview(null, store.projects(), store.list(readScopes(null)))) : error(403, "forbidden"),
+					allowed(request, false) ? overviewResponse(null, store.projects()) : error(403, "forbidden"),
 			},
 			// The session-start overview this project's agents get.
 			"/api/projects/:id/overview": {
@@ -74,7 +86,7 @@ export function tree(store: Store, port = 0): Bun.Server<undefined> {
 					const known = store.projects();
 					const project = known.find((candidate) => candidate.id === request.params.id);
 					if (!project) return error(404, "no such project");
-					return Response.json(overview(project, known, store.list(readScopes(project))));
+					return overviewResponse(project, known);
 				},
 			},
 			"/api/projects/:id/group": {
