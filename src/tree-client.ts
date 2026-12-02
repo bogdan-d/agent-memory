@@ -161,7 +161,8 @@ interface Placed {
 	w: number;
 }
 
-const ROW = 24;
+const ROW = 30;
+const PILL_HEIGHT = 24;
 const GAP = 56;
 const BAR = 36;
 const SCOPE_FONT = "600 13px system-ui, sans-serif";
@@ -180,11 +181,11 @@ const addable = (node: TreeNode) => scopes.includes(node.id as Scope);
 
 // Pieces of a scope pill, left to right: chevron, label, count, kind bar, add button.
 function pill(node: TreeNode) {
-	const label = 22;
-	const count = label + textWidth(node.label, SCOPE_FONT) + 8;
-	const bar = count + textWidth(String(node.total), SMALL_FONT) + 6;
-	const add = bar + (node.total ? BAR + 8 : 0);
-	return { label, count, bar, add, width: add + (addable(node) ? 22 : 4) };
+	const label = 26;
+	const count = label + textWidth(node.label, SCOPE_FONT) + 10;
+	const bar = count + textWidth(String(node.total), SMALL_FONT) + 8;
+	const add = bar + (node.total ? BAR + 10 : 0);
+	return { label, count, bar, add, width: add + (addable(node) ? 26 : 6) };
 }
 
 const nodeWidth = (node: TreeNode) =>
@@ -261,7 +262,7 @@ function drawNode(node: TreeNode, width: number): SVGGElement {
 		g.setAttribute("class", classes.join(" "));
 		g.append(
 			svg("title", {}, `#${entry.id} ${entry.title}\n${entry.kind}${entry.pinned ? " · pinned" : ""}${entry.retired ? " · retired" : ""} · ${entry.scope} · key ${entry.key}`),
-			svg("rect", { class: "hit", x: -4, y: -ROW / 2 + 1, width: width + 8, height: ROW - 2, rx: 4 }),
+			svg("rect", { class: "hit", x: -4, y: -ROW / 2 + 3, width: width + 8, height: ROW - 6, rx: 4 }),
 			...(entry.pinned ? [svg("circle", { class: "ring", cx: 5, r: 8 })] : []),
 			svg("circle", { class: "dot", cx: 5, r: 5 }),
 			svg("text", { x: 16 }, svg("tspan", { class: "id" }, entryId(entry)), entry.title),
@@ -281,9 +282,9 @@ function drawNode(node: TreeNode, width: number): SVGGElement {
 	const open = expanded.has(node.id);
 	g.append(
 		svg("title", {}, `${node.type === "group" ? "group " : node.type === "project" ? "project " : ""}${node.label}${node.orphan ? (node.type === "group" ? " (no member projects)" : " (not registered)") : ""}\n${countText(node)}`),
-		svg("rect", { class: "pill", x: 0, y: -10, width, height: 20, rx: 10 }),
+		svg("rect", { class: "pill", x: 0, y: -PILL_HEIGHT / 2, width, height: PILL_HEIGHT, rx: PILL_HEIGHT / 2 }),
 		...(node.children.length
-			? [svg("g", { class: "chevron" }, svg("rect", { class: "hit", x: 0, y: -10, width: 20, height: 20, rx: 10 }), svg("text", { x: 7 }, open ? "▾" : "▸"))]
+			? [svg("g", { class: "chevron" }, svg("rect", { class: "hit", x: 0, y: -PILL_HEIGHT / 2, width: 24, height: PILL_HEIGHT, rx: PILL_HEIGHT / 2 }), svg("text", { x: 10 }, open ? "▾" : "▸"))]
 			: []),
 		svg("text", { class: "label", x: parts.label }, node.label),
 		svg("text", { class: "count", x: parts.count }, String(node.total)),
