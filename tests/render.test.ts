@@ -2,7 +2,8 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { OVERVIEW_BUDGET, overview as measure, renderOverview } from "../src/render";
+import { OVERVIEW_BUDGET } from "../src/config";
+import { overview as measure, renderOverview } from "../src/render";
 import { Store } from "../src/store";
 
 test("the overview shows handoffs and pinned entries in full, indexes the rest, and respects its budget", () => {
