@@ -246,6 +246,73 @@ const plural = (count: number, one: string, many: string) => `${count} ${count =
 const countText = (node: TreeNode) =>
 	`${plural(node.total, "entry", "entries")}${node.total ? `: ${KINDS.filter((kind) => node.counts[kind]).map((kind) => `${node.counts[kind]} ${kind}`).join(", ")}` : ""}`;
 
+const treeTip = $<HTMLDivElement>("tree-tip");
+let tipAnchor: SVGGElement | null = null;
+let tipTimer: number | undefined;
+
+function hideTreeTip() {
+	window.clearTimeout(tipTimer);
+	tipAnchor?.removeAttribute("aria-describedby");
+	tipAnchor = null;
+	treeTip.hidden = true;
+}
+
+function positionTreeTip(anchor: SVGGElement) {
+	const box = anchor.getBoundingClientRect();
+	const left = Math.max(8, Math.min(box.left, innerWidth - treeTip.offsetWidth - 8));
+	const above = box.top - treeTip.offsetHeight - 6;
+	const top = above >= 8 ? above : Math.min(box.bottom + 6, innerHeight - treeTip.offsetHeight - 8);
+	treeTip.style.left = `${left}px`;
+	treeTip.style.top = `${Math.max(8, top)}px`;
+}
+
+function showTreeTip(anchor: SVGGElement, node: TreeNode) {
+	const name = anchor.getAttribute("aria-label") ?? node.label;
+	const details = el("div");
+	if (node.entry) {
+		const entry = node.entry;
+		for (const tag of kindAndStatusTags(entry)) {
+			if (details.hasChildNodes()) details.append(" · ");
+			details.append(tag);
+		}
+		details.append(` · ${entry.scope} · key ${entry.key}`);
+	} else {
+		details.className = "meta";
+		details.textContent = countText(node);
+	}
+	treeTip.replaceChildren(el("strong", { textContent: name }), details);
+	treeTip.hidden = false;
+	anchor.setAttribute("aria-describedby", treeTip.id);
+	if (node.project || node.type === "global") {
+		treeTip.append(budgetSummary(node.project ?? null, () => {
+			if (tipAnchor === anchor) positionTreeTip(anchor);
+		}));
+	}
+	positionTreeTip(anchor);
+}
+
+function bindTreeTip(anchor: SVGGElement, node: TreeNode) {
+	const queue = () => {
+		if (gesture || tipAnchor === anchor) return;
+		hideTreeTip();
+		tipAnchor = anchor;
+		tipTimer = window.setTimeout(() => void showTreeTip(anchor, node), 180);
+	};
+	const dismiss = () => {
+		if (tipAnchor === anchor) hideTreeTip();
+	};
+	anchor.addEventListener("pointerenter", (event) => { if (event.pointerType !== "touch") queue(); });
+	anchor.addEventListener("pointerleave", dismiss);
+	anchor.addEventListener("focus", queue);
+	anchor.addEventListener("blur", dismiss);
+	anchor.addEventListener("keydown", (event) => {
+		if (event.key === "Enter" || event.key === " ") {
+			event.preventDefault();
+			click(node.id, anchor);
+		}
+	});
+}
+
 function drawNode(node: TreeNode, width: number): SVGGElement {
 	const text = filter.value.trim();
 	const classes = ["node", `type-${node.type}`, node.entry ? `entry kind-${node.entry.kind}` : "scope"];
@@ -253,15 +320,16 @@ function drawNode(node: TreeNode, width: number): SVGGElement {
 	if (node.orphan) classes.push("orphan");
 	if (node.match) classes.push("match");
 	if (text && !node.matchBelow) classes.push("dim");
-	const g = svg("g", { class: classes.join(" "), "data-id": node.id });
+	const g = svg("g", { class: classes.join(" "), "data-id": node.id, tabindex: 0, role: "button" });
+	bindTreeTip(g, node);
 
 	if (node.entry) {
 		const entry = node.entry;
 		if (entry.pinned) classes.push("pinned");
 		if (entry.retired) classes.push("retired");
 		g.setAttribute("class", classes.join(" "));
+		g.setAttribute("aria-label", `#${entry.id} ${entry.title}`);
 		g.append(
-			svg("title", {}, `#${entry.id} ${entry.title}\n${entry.kind}${entry.pinned ? " · pinned" : ""}${entry.retired ? " · retired" : ""} · ${entry.scope} · key ${entry.key}`),
 			svg("rect", { class: "hit", x: -4, y: -ROW / 2 + 3, width: width + 8, height: ROW - 6, rx: 4 }),
 			...(entry.pinned ? [svg("circle", { class: "ring", cx: 5, r: 8 })] : []),
 			svg("circle", { class: "dot", cx: 5, r: 5 }),
@@ -280,8 +348,10 @@ function drawNode(node: TreeNode, width: number): SVGGElement {
 		offset += size;
 	}
 	const open = expanded.has(node.id);
+	const name = node.type === "group" || node.type === "project" ? `${node.type} ${node.label}` : node.label;
+	const note = node.orphan ? (node.type === "group" ? " (no member projects)" : " (not registered)") : "";
+	g.setAttribute("aria-label", name + note);
 	g.append(
-		svg("title", {}, `${node.type === "group" ? "group " : node.type === "project" ? "project " : ""}${node.label}${node.orphan ? (node.type === "group" ? " (no member projects)" : " (not registered)") : ""}\n${countText(node)}`),
 		svg("rect", { class: "pill", x: 0, y: -PILL_HEIGHT / 2, width, height: PILL_HEIGHT, rx: PILL_HEIGHT / 2 }),
 		...(node.children.length
 			? [svg("g", { class: "chevron" }, svg("rect", { class: "hit", x: 0, y: -PILL_HEIGHT / 2, width: 24, height: PILL_HEIGHT, rx: PILL_HEIGHT / 2 }), svg("text", { x: 10 }, open ? "▾" : "▸"))]
@@ -316,6 +386,7 @@ const linkPath = (from: Point, width: number, to: Point) => {
 
 // Redraws the tree. The anchor node keeps its place on screen, so the part being worked on does not jump.
 function render(anchor: string = selected) {
+	hideTreeTip();
 	tree = build();
 	const next = layout(tree);
 	const before = shown.get(anchor);
@@ -405,7 +476,10 @@ function render(anchor: string = selected) {
 // Pan and zoom
 
 const view = { k: 1, x: 24, y: 24 };
-const applyView = () => viewport.setAttribute("transform", `translate(${view.x},${view.y}) scale(${view.k})`);
+const applyView = () => {
+	hideTreeTip();
+	viewport.setAttribute("transform", `translate(${view.x},${view.y}) scale(${view.k})`);
+};
 
 function zoomAt(x: number, y: number, factor: number) {
 	const k = Math.min(3, Math.max(0.15, view.k * factor));
@@ -501,6 +575,7 @@ function dropTargets(node: TreeNode): Set<string> {
 canvas.addEventListener("pointerdown", (event) => {
 	if (event.button !== 0) return;
 	const target = event.target as Element;
+	hideTreeTip();
 	canvas.setPointerCapture(event.pointerId);
 	gesture = {
 		pointer: event.pointerId,
@@ -784,13 +859,16 @@ function showPanel() {
 	showScope(node);
 }
 
-function kindTags(entry: Entry) {
+function kindAndStatusTags(entry: Entry) {
 	return [
-		el("span", { className: "tag", textContent: entry.scope }),
 		el("span", { className: `tag kind-${entry.kind}`, textContent: entry.kind }),
 		...(entry.pinned ? [el("span", { className: "tag pinned", textContent: "pinned" })] : []),
 		...(entry.retired ? [el("span", { className: "tag retired", textContent: "retired" })] : []),
 	];
+}
+
+function entryTags(entry: Entry) {
+	return [el("span", { className: "tag", textContent: entry.scope }), ...kindAndStatusTags(entry)];
 }
 
 function revisionBody(entry: Entry) {
@@ -817,7 +895,7 @@ async function showEntry(entry: Entry) {
 	const earlier = history.slice(0, -1).reverse();
 	panel.replaceChildren(
 		el("h1", { textContent: `#${entry.id} ${entry.title}` }),
-		el("div", {}, ...kindTags(entry)),
+		el("div", {}, ...entryTags(entry)),
 		...revisionBody(entry),
 		el(
 			"div",
@@ -832,13 +910,31 @@ async function showEntry(entry: Entry) {
 			: []),
 		...(earlier.length ? [el("h2", { textContent: "Earlier revisions" })] : []),
 		...earlier.map((revision) =>
-			el("details", {}, el("summary", { textContent: `rev ${revision.revision}: ${revision.title}` }), el("div", {}, ...kindTags(revision)), ...revisionBody(revision)),
+			el("details", {}, el("summary", { textContent: `rev ${revision.revision}: ${revision.title}` }), el("div", {}, ...entryTags(revision)), ...revisionBody(revision)),
 		),
 	);
 }
 
 function countsLine(node: TreeNode) {
 	return el("p", { className: "meta", textContent: countText(node) });
+}
+
+function budgetSummary(project: Project | null, onUpdate?: () => void) {
+	const source = project ? ["global", project.group && `group:${project.group}`, `project:${project.id}`].filter(Boolean).join(" + ") : "global only";
+	const line = el("div", { className: "budget", textContent: "Loading…" });
+	const summary = el("div", { className: "budget-summary" }, el("h2", { textContent: "Session-start budget" }), line, el("small", { textContent: source }));
+	void fetchOverview(project).then(({ budget, used, omitted }) => {
+		if (!summary.isConnected) return;
+		const percentFull = budget ? 100 * used / budget : 100;
+		line.dataset.level = percentFull >= 90 ? "low" : percentFull >= 75 ? "tight" : "ample";
+		line.textContent = `${Math.round(percentFull)}% full · ${(budget - used).toLocaleString()} of ${budget.toLocaleString()} characters free`;
+		summary.append(el("div", { className: omitted ? "cut" : "meta", textContent: omitted ? `${plural(omitted, "overview line", "overview lines")} omitted` : "All overview entries fit" }));
+		onUpdate?.();
+	}, () => {
+		line.textContent = "Session-start budget unavailable";
+		onUpdate?.();
+	});
+	return summary;
 }
 
 function showScope(node: TreeNode) {
@@ -862,6 +958,7 @@ function showScope(node: TreeNode) {
 			el("h1", { textContent: "global" }),
 			el("p", { textContent: "Read by every agent, in every project." }),
 			countsLine(node),
+			budgetSummary(null),
 			el(
 				"div",
 				{ className: "actions" },
@@ -923,6 +1020,7 @@ function showScope(node: TreeNode) {
 		el("p", { className: "meta", textContent: [project.path, project.remote].filter(Boolean).join(" · ") }),
 		el("p", { textContent: `Its agents read its own entries, ${project.group ? `group:${project.group} and ` : ""}global.` }),
 		countsLine(node),
+		budgetSummary(project),
 		el(
 			"div",
 			{ className: "actions" },
@@ -936,10 +1034,13 @@ function showScope(node: TreeNode) {
 }
 
 // The session-start overview of a project, or with null, of a folder that is not a registered project.
+function fetchOverview(project: Project | null) {
+	return api<Overview>(project ? `/api/projects/${encodeURIComponent(project.id)}/overview` : "/api/overview");
+}
+
 async function showOverview(project: Project | null) {
 	const id = selected;
-	const path = project ? `/api/projects/${encodeURIComponent(project.id)}/overview` : "/api/overview";
-	const result = await api<Overview>(path).catch((failure: unknown) => message(failure));
+	const result = await fetchOverview(project).catch((failure: unknown) => message(failure));
 	// A later selection may have finished first.
 	if (selected !== id || panelView !== "overview") return;
 	const back = el("button", { textContent: "Back", onclick: closePanelView });
@@ -1187,6 +1288,10 @@ document.addEventListener("keydown", (event) => {
 		}
 		endGesture(true);
 		event.preventDefault();
+		return;
+	}
+	if (event.key === "Escape" && !treeTip.hidden) {
+		hideTreeTip();
 		return;
 	}
 	const target = event.target;

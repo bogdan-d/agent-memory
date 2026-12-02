@@ -73,6 +73,13 @@
 			.dragging-source { opacity: 0.35; }
 			#ghost { position: fixed; pointer-events: none; z-index: 10; padding: 2px 8px; border-radius: 10px; background: var(--accent); color: #fff; font-size: 12px; white-space: nowrap; transform: translate(12px, 8px); }
 
+			#tree-tip { position: fixed; z-index: 9; pointer-events: none; width: max-content; max-width: min(320px, calc(100vw - 16px)); box-sizing: border-box; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--fg); box-shadow: 0 3px 12px #0002; font-size: 13px; overflow-wrap: anywhere; }
+			#tree-tip h2 { margin: 6px 0 0; font: inherit; }
+			.budget-summary .budget { font-weight: 600; }
+			.budget-summary [data-level="ample"] { color: light-dark(#196a3c, #7cdaa0); }
+			.budget-summary [data-level="tight"] { color: light-dark(#865600, #ffd074); }
+			.budget-summary [data-level="low"], .budget-summary .cut { color: light-dark(#ab3030, #ff9999); }
+
 			/* Panel */
 			h1 { font-size: 1.2em; margin: 0 0 6px; overflow-wrap: anywhere; }
 			h2 { font-size: 1em; margin: 18px 0 6px; }
@@ -128,6 +135,7 @@
 		</svg>
 		<div id="resizer" title="Drag to resize the panel; double-click to reset"></div>
 		<aside id="panel"></aside>
+		<div id="tree-tip" role="tooltip" hidden></div>
 		<script type="module" src="./tree-client.ts"></script>
 	</body>
 </html>
