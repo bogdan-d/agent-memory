@@ -21,6 +21,8 @@ That covers who the user is and how they like to work, their corrections and con
 
 How to write it:
 - Look for an existing entry first and revise it instead of adding a duplicate. Retire entries that turn out to be wrong.
+- Save a pitfall as a fact when a failure recurs or when one attempt reveals a non-obvious cause and a verified workaround. Name the operation and what to do in the title. In the body, give the failure condition and what worked. If the cause or fix is still unknown, record only the repeatable symptom. Skip routine typos and isolated unexplained errors.
+- Use the narrowest scope where the pitfall applies. A repository wrapper belongs to its project. A command-runner quirk shared across projects can be global. Name the affected runner so the next agent knows when the lesson applies.
 - Write one point per entry in plain, complete sentences. Lead with the rule, finding or next action. One to three short sentences usually suffice. Cut opening remarks, repeated titles and accounts of how you reached the answer.
 - Preserve exact commands, paths, versions and units when they matter. Spell out exceptions and required approvals. Put sources and observation dates in evidence. Keep deadlines in the body.
 - Give the reason for a correction or decision in one short sentence when known. Refer to the user as "the user". Mark hypotheses as uncertain and label your own interpretations.
