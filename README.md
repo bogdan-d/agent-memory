@@ -39,7 +39,7 @@ An entry has a scope, a stable key, a kind, a title, content of at most 4,000 ch
 - **Overview:** open handoffs appear first, one title and ID per line, even when pinned. Other pinned entries include their full content. The remaining entries appear one line each, grouped by scope with the project's own first. Hypotheses are marked as unverified. When everything fits, agents fetch relevant entries by ID with `get`. If entries were omitted, the overview directs agents to `recall`.
 - **Evidence:** source references are available in the tree inspector and the Markdown export. Agents can request them with `get` by setting `include_evidence` to `true`. Startup and recall omit them. Keep anything the next agent needs to act in the entry body. Revising an entry without supplying evidence preserves its sources.
 
-Saving is left to the agent, following the rules in the `remember` tool description, which load only when the agent saves: save only what is applicable and durable, revise instead of duplicating, and never store secrets or what the repository already records. Nothing prompts the agent at the end of a turn.
+Agents choose what to save using the guidance on the `remember` tool. Save only applicable, durable information, revise existing entries, and never store secrets or what the repository already records. A memory usually takes one to three short sentences. Lead with what the next agent needs to know and keep any conditions that change how it should act. Nothing prompts the agent at the end of a turn.
 
 ## Setup
 

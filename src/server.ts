@@ -21,9 +21,11 @@ That covers who the user is and how they like to work, their corrections and con
 
 How to write it:
 - Look for an existing entry first and revise it instead of adding a duplicate. Retire entries that turn out to be wrong.
-- Keep one fact per entry. Write the rule or fact directly and concisely, refer to the user as "the user", and put dates and sources in evidence rather than the content. For corrections and decisions, add the reason in one sentence. Label your own interpretations as yours.
+- Write one point per entry in plain, complete sentences. Lead with the rule, finding or next action. One to three short sentences usually suffice. Cut opening remarks, repeated titles and accounts of how you reached the answer.
+- Preserve exact commands, paths, versions and units when they matter. Spell out exceptions and required approvals. Put sources and observation dates in evidence. Keep deadlines in the body.
+- Give the reason for a correction or decision in one short sentence when known. Refer to the user as "the user". Mark hypotheses as uncertain and label your own interpretations.
 - Start the title with the feature, service or system the entry concerns, such as "Billing: invoices are generated nightly", so agents working on something else can skip it from the title alone.
-- For a handoff, the title is all the next agent sees at startup. Use "project · task name — next action or blocker", for example "shop-api · invoice import — verify row counts before retrying step 3". Use the feature or task name the user would recognize. The task name alone usually takes 2–4 words. Keep a longer name when it helps distinguish the work. Put the details in the body. Retire a handoff when you pick it up.
+- For a handoff, use "project · task name — next action or blocker", for example "shop-api · invoice import — verify row counts before retrying step 3". Only the title appears at startup. Use a recognizable task name, usually 2–4 words. In the body, give the current state and what the next agent needs to resume. Use short bullets for distinct steps or blockers. Retire a handoff when you pick it up.
 
 Groups let related repositories share entries. When an entry applies to several related repositories that are not in a group yet, tell the user and offer to create one with assign_group. Create or change a group only after the user agrees.`;
 
