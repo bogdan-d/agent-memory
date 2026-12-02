@@ -97,31 +97,14 @@ Remove the hook entry, run `claude mcp remove --scope user agent-memory` and `co
 
 ## Inspecting memories
 
-To browse, add, edit, move, retire and delete entries yourself, start the local inspector from the repository and open the address it prints:
+Run `bun inspect` from the repository and open the printed address to browse and edit memories in the tree.
 
 ```bash
 bun inspect               # http://127.0.0.1:4870
 bun inspect --port 9000
 ```
 
-The page lists every entry grouped by scope, retired ones included, with text, scope and kind filters, each entry's revision history, and times in local time.
-
-- **Add:** a new entry goes to global scope, a group or a registered project. If the scope already has the key, the page offers to edit that entry instead.
-- **Edit:** saves a new revision as author `inspector`, and fails if the entry changed since it was loaded. Editing a retired entry revives it.
-- **Move:** moves an entry to global scope, a group or a registered project as a new revision, keeping its ID and history. It fails if the target scope already has the key, or if the entry changed since it was loaded.
-- **Delete:** only retired entries can be deleted. Deleting removes the entry and its whole history for good, and frees its key.
-- **Keys:** `j`/`k` or the arrow keys move through the list, `/` searches, `n` adds, `e` edits, Ctrl+Enter saves and Esc leaves a field.
-
-The server listens on `127.0.0.1` only, and its API accepts requests only from the page itself. Stop it with Ctrl+C.
-
-## Memory tree
-
-For an overview of everything at once, start the tree editor instead and open the address it prints:
-
-```bash
-bun tree                  # http://127.0.0.1:4871
-bun tree --port 9000
-```
+`bun tree` opens the same editor on port 4871 by default. Both commands accept `--port`.
 
 The page draws all memory as one left-to-right tree: `global`, then each group with its entries and member projects, then the projects in no group, each with its entries. Collapsed nodes show how many entries lie beneath them and a bar split by kind. Entries are listed as agents see them in their session-start overview: `[id]` and the full title, open handoffs first, then pinned entries, then the rest, newest first. Their dots are coloured by kind and pinned ones are ringed; retired entries stay hidden until you show them, and then come last. Groups whose entries no project reads, because the group has no members left, are marked and listed in the summary.
 
@@ -130,12 +113,12 @@ The page draws all memory as one left-to-right tree: `global`, then each group w
 - **Live:** the page checks for changes every few seconds and when the tab becomes visible again, so entries agents save appear without a reload. An open form or a focused panel control is left as it is.
 - **Filter:** text matches entry IDs, keys, titles, content and evidence, and project and group names. Matches are highlighted, everything else is dimmed, and the path to every match is opened.
 - **Summary:** totals per scope and kind, with pinned entries, open handoffs and retired entries. Click a row to show that scope in the tree.
-- **Entries:** clicking one shows its content, evidence and revision history, with edit, retire, move and, for retired entries, permanent delete. These behave as in the inspector. The + on global, a group or a project adds an entry there.
-- **Move:** drag an entry onto global, a group or a project, or choose the target in its panel. Esc cancels a drag.
+- **Entries:** clicking one shows its content, evidence and revision history, with edit, retire, move and, for retired entries, permanent delete. Edits create a revision under the author `inspector`. Editing a retired entry revives it. Deleting a retired entry removes its history and frees its key. The + on global, a group or a project adds an entry there.
+- **Move:** drag an entry onto global, a group or a project, or choose the target in its panel. The move keeps the entry’s ID and history. It fails if the destination already has the key or the entry has changed. Esc cancels a drag.
 - **What its agents see:** a project's panel shows the session-start overview its agents get, and global's panel the one for a folder that is not a registered project, with how much of the entry budget (`OVERVIEW_BUDGET` in [src/config.ts](src/config.ts), measured in characters) it uses and how many lines were cut. Cut entries reach agents only through `recall`.
 - **Regroup:** drag a project onto a group or onto “no group”, or pick a group in its panel, where you can also name a new one. The page asks first, because a project's agents read its group's entries; it names the entries the project gains and loses access to.
 
-Theme follows the system and can be switched to light or dark. The server, like the inspector's, listens on `127.0.0.1` only and accepts API requests only from the page itself.
+Theme follows the system and can be switched to light or dark. The server listens on `127.0.0.1` and accepts writes only from its own origin. Stop it with Ctrl+C.
 
 ## MCP tools
 
@@ -162,8 +145,8 @@ retire <id>
 projects                                Registered projects
 register [--group g] [--id slug] <path>...
                                         Register projects or set their group; without --group the group is cleared
-inspect [--port n]                      Browse, add, edit, move, retire and delete entries in a local web page (default port 4870)
-tree [--port n]                         Edit entries and project groups in a collapsible tree in a local web page (default port 4871)
+inspect [--port n]                      Edit entries and project groups in the memory tree (default port 4870)
+tree [--port n]                         Same memory tree on default port 4871
 export                                  All active entries as Markdown
 backup [directory]                      Consistent snapshot, by default under backups/ next to the database
 ```
@@ -173,5 +156,5 @@ backup [directory]                      Consistent snapshot, by default under ba
 ## Limits
 
 - One machine. The database uses SQLite's write-ahead log, which needs local storage and serializes writers on a single host.
-- A project ID cannot be renamed, a project cannot be unregistered, and an entry cannot be renamed. Only the inspector and the tree move entries between scopes.
+- A project ID cannot be renamed, a project cannot be unregistered, and an entry cannot be renamed. Use the memory tree to move entries between scopes.
 - No semantic search and no background extraction. Agents choose what to save.

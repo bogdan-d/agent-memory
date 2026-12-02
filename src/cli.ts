@@ -1,7 +1,6 @@
 #!/usr/bin/env bun
 import { parseArgs } from "node:util";
 import { z } from "zod";
-import { inspect } from "./inspect";
 import { readScopes, register, resolveProject, writeScope } from "./project";
 import { renderEntries, renderEntry, renderExport, renderOverview } from "./render";
 import { rememberInput } from "./schema";
@@ -22,8 +21,8 @@ const USAGE = `agent-memory <command>
                                        Create or revise an entry; content comes from stdin when omitted
   retire <id>                          Retire an entry
   export                               Print all active entries as Markdown
-  inspect [--port n]                   Browse, add, edit, move, retire and delete entries in a local web page
-  tree [--port n]                      Edit entries and project groups in a collapsible tree in a local web page
+  inspect [--port n]                   Edit entries and project groups in the memory tree (default port 4870)
+  tree [--port n]                      Same memory tree on default port 4871
   backup [directory]                   Write a consistent database snapshot
 
 Database: $AGENT_MEMORY_DB, default ~/.local/share/agent-memory/memory.sqlite3`;
@@ -133,13 +132,9 @@ async function main(command: string | undefined, args: string[]): Promise<void> 
 			return console.log(renderEntry(entry));
 		}
 
-		case "inspect": {
-			const { values } = parseArgs({ args, options: { port: { type: "string", default: "4870" } } });
-			return console.log(`Agent memory inspector: ${inspect(store, Number(values.port)).url}`);
-		}
-
+		case "inspect":
 		case "tree": {
-			const { values } = parseArgs({ args, options: { port: { type: "string", default: "4871" } } });
+			const { values } = parseArgs({ args, options: { port: { type: "string", default: command === "inspect" ? "4870" : "4871" } } });
 			return console.log(`Agent memory tree: ${tree(store, Number(values.port)).url}`);
 		}
 
