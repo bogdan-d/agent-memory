@@ -50,6 +50,12 @@ export function tree(store: Store, port = 0): Bun.Server<undefined> {
 		development: false,
 		routes: {
 			"/": page,
+			"/global": page,
+			"/global/*": page,
+			"/ungrouped": page,
+			"/group/*": page,
+			"/project/*": page,
+			"/entry/*": page,
 			"/api/scopes": {
 				GET: (request) => (allowed(request, false) ? Response.json(scopes()) : error(403, "forbidden")),
 			},

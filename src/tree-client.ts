@@ -69,7 +69,9 @@ interface TreeNode {
 }
 
 const expanded = new Set<string>(["root", "global", "ungrouped"]);
+type PanelView = "detail" | "overview" | "new" | "edit";
 let selected = "root";
+let panelView: PanelView = "detail";
 let tree: TreeNode | null = null;
 const nodes = new Map<string, TreeNode>();
 const parents = new Map<string, string>();
@@ -571,7 +573,7 @@ canvas.addEventListener("pointercancel", (event) => event.pointerId === gesture?
 function click(id: string | null, target: Element) {
 	const node = id ? nodes.get(id) : undefined;
 	if (!node) return;
-	if (target.closest(".add")) return entryForm(null, node.id as Scope);
+	if (target.closest(".add")) return select(node.id, "new");
 	if (target.closest(".chevron")) return toggle(node.id);
 	if (node.children.length && !expanded.has(node.id)) expanded.add(node.id);
 	select(node.id);
@@ -605,10 +607,8 @@ async function reload(anchor?: string) {
 	apply(await fetchAll());
 	const first = !tree;
 	if (first) for (const group of groupNames()) expanded.add(`group:${group}`);
-	render(anchor);
-	if (!nodes.has(selected) && !selectedEntry()) selected = "root";
-	if (first) fit();
-	showPanel();
+	build();
+	restoreLocation(anchor, first);
 }
 
 // Picks up changes made outside this page, such as agents saving memories. Leaves an open form or a focused panel control alone.
@@ -616,13 +616,14 @@ let offline = false;
 async function refresh() {
 	if (document.hidden || gesture) return;
 	try {
+		if (!tree) return await reload();
 		const data = await fetchAll();
 		if (offline) notify("");
 		offline = false;
 		if (gesture || JSON.stringify(data) === snapshot) return;
 		apply(data);
 		render();
-		if (!nodes.has(selected) && !selectedEntry()) selected = "root";
+		if (!nodes.has(selected) && !selectedEntry()) return select("root", "detail", true);
 		if (!panel.querySelector("form") && !panel.contains(document.activeElement)) showPanel();
 	} catch {
 		offline = true;
@@ -632,23 +633,83 @@ async function refresh() {
 
 const selectedEntry = () => (selected.startsWith("entry:") ? entries.find((entry) => `entry:${entry.id}` === selected) : undefined);
 
-function select(id: string) {
+function nodePath(id: string, view: PanelView = "detail") {
+	if (id === "root") return "/";
+	const colon = id.indexOf(":");
+	let path = `/${id}`;
+	if (colon !== -1) {
+		const key = id.slice(colon + 1);
+		// Explicit project IDs can be "." or "..", which browsers resolve as relative paths.
+		const segment = key === "." || key === ".." || key.startsWith("~") ? `~${key}` : key;
+		path = `/${id.slice(0, colon)}/${encodeURIComponent(segment)}`;
+	}
+	return view === "detail" ? path : `${path}/${view}`;
+}
+
+function setLocation(id: string, view: PanelView = "detail", replace = false) {
+	const path = nodePath(id, view);
+	if (location.pathname !== path) {
+		const url = path + location.search;
+		if (replace) history.replaceState(null, "", url);
+		else history.pushState({ from: location.pathname }, "", url);
+	}
 	selected = id;
-	overviewOpen = false;
-	for (const parent of ancestors(id)) expanded.add(parent);
-	render(id);
-	reveal(id);
+	panelView = view;
+}
+
+function restoreLocation(anchor?: string, first = false) {
+	const parts = location.pathname.slice(1).split("/");
+	const type = parts.shift();
+	let id = type || "root";
+	if (type === "entry" || type === "group" || type === "project") {
+		try {
+			const key = decodeURIComponent(parts.shift() ?? "").replace(/^~/, "");
+			id = `${type}:${key}`;
+		} catch {
+			id = "root";
+		}
+	}
+	const [suffix, extra] = parts;
+	const entry = entries.find((item) => `entry:${item.id}` === id);
+	if (entry?.retired && !showRetired.checked) {
+		showRetired.checked = true;
+		build();
+	}
+	const node = nodes.get(id);
+	let view: PanelView = "detail";
+	if (node && extra === undefined) {
+		if (suffix === "overview" && (node.project || node.type === "global")) view = "overview";
+		if (suffix === "edit" && entry) view = "edit";
+		if (suffix === "new" && addable(node)) view = "new";
+	}
+	setLocation(node ? id : "root", view, true);
+	for (const parent of ancestors(selected)) expanded.add(parent);
+	render(anchor ?? selected);
+	if (first) fit();
+	if (!first || selected !== "root") reveal(selected);
 	showPanel();
 }
 
+function select(id: string, view: PanelView = "detail", replace = false) {
+	setLocation(id, view, replace);
+	restoreLocation();
+}
+
+function closePanelView() {
+	if (typeof history.state?.from === "string") history.back();
+	else select(selected, "detail", true);
+}
+
+window.addEventListener("popstate", () => {
+	if (tree) restoreLocation();
+});
+
 async function moveEntry(entry: Entry, scope: Scope) {
+	const from = location.href;
 	try {
 		await api<Entry>(`/api/entries/${entry.id}/move`, { method: "POST", body: JSON.stringify({ scope, expected_revision: entry.revision }) });
-		expanded.add(scope);
-		for (const parent of ancestors(scope)) expanded.add(parent);
-		selected = `entry:${entry.id}`;
+		if (location.href === from) setLocation(`entry:${entry.id}`);
 		await reload(scope);
-		reveal(selected);
 		notify(`Moved #${entry.id} to ${scope}.`);
 	} catch (failure) {
 		const occupant = failure instanceof ApiError ? failure.entry : undefined;
@@ -673,13 +734,12 @@ async function regroup(project: Project, group: string | null) {
 		lines.push(`group:${project.group} has no other members, so no project will read its entries until one joins it.`);
 	}
 	if (!confirm(lines.join("\n"))) return;
+	const from = location.href;
 	try {
 		await api<Project>(`/api/projects/${encodeURIComponent(project.id)}/group`, { method: "PUT", body: JSON.stringify({ group }) });
 		const parent = group ? `group:${group}` : "ungrouped";
-		expanded.add(parent);
-		selected = `project:${project.id}`;
+		if (location.href === from) setLocation(`project:${project.id}`);
 		await reload(parent);
-		reveal(selected);
 		notify(`Project ${project.id} is now ${group ? `in group ${group}` : "in no group"}.`);
 	} catch (failure) {
 		notify(message(failure), true);
@@ -701,7 +761,7 @@ async function remove(entry: Entry, revisions: number) {
 	if (!confirm(`Permanently delete #${entry.id} ${entry.title} and its ${revisions} revisions? This cannot be undone.`)) return;
 	try {
 		await api<null>(`/api/entries/${entry.id}`, { method: "DELETE" });
-		selected = parents.get(selected) ?? entry.scope;
+		if (selected === `entry:${entry.id}`) setLocation(entry.scope, "detail", true);
 		await reload();
 		notify(`Deleted #${entry.id}.`);
 	} catch (failure) {
@@ -713,15 +773,13 @@ async function remove(entry: Entry, revisions: number) {
 
 const when = (iso: string) => new Date(iso).toLocaleString();
 
-// Whether the selected project's panel shows the overview its agents get at session start.
-let overviewOpen = false;
-
 function showPanel() {
 	const entry = selectedEntry();
-	if (entry) return void showEntry(entry);
+	if (entry) return panelView === "edit" ? entryForm(entry, entry.scope) : void showEntry(entry);
 	const node = nodes.get(selected);
 	if (!node || node.type === "root") return showSummary();
-	if (overviewOpen && (node.project || node.type === "global")) return void showOverview(node.project ?? null);
+	if (panelView === "new" && addable(node)) return entryForm(null, node.id as Scope);
+	if (panelView === "overview" && (node.project || node.type === "global")) return void showOverview(node.project ?? null);
 	showScope(node);
 }
 
@@ -752,7 +810,7 @@ async function showEntry(entry: Entry) {
 	const id = selected;
 	const history = await api<Entry[]>(`/api/entries/${entry.id}/history`).catch(() => [] as Entry[]);
 	// A later selection may have finished first.
-	if (selected !== id) return;
+	if (selected !== id || panelView !== "detail") return;
 	const targets = scopes.filter((scope) => scope !== entry.scope);
 	const destination = scopeSelect(targets, targets[0] ?? "");
 	const earlier = history.slice(0, -1).reverse();
@@ -763,7 +821,7 @@ async function showEntry(entry: Entry) {
 		el(
 			"div",
 			{ className: "actions" },
-			el("button", { textContent: entry.retired ? "Edit and revive" : "Edit", onclick: () => entryForm(entry, entry.scope) }),
+			el("button", { textContent: entry.retired ? "Edit and revive" : "Edit", onclick: () => select(id, "edit") }),
 			entry.retired
 				? el("button", { className: "danger", textContent: "Delete permanently", onclick: () => void remove(entry, history.length) })
 				: el("button", { textContent: "Retire", onclick: () => void retire(entry) }),
@@ -783,10 +841,20 @@ function countsLine(node: TreeNode) {
 }
 
 function showScope(node: TreeNode) {
-	const add = addable(node) ? [el("button", { className: "primary", textContent: "Add entry here", onclick: () => entryForm(null, node.id as Scope) })] : [];
+	const add = addable(node) ? [el("button", { className: "primary", textContent: "Add entry here", onclick: () => select(node.id, "new") })] : [];
 	const children = (type: NodeType) => node.children.filter((child) => child.type === type);
-	const projectList = (list: TreeNode[]) =>
-		el("ul", {}, ...list.map((child) => el("li", {}, el("a", { href: "#", textContent: child.label, onclick: (event) => (event.preventDefault(), select(child.id)) }), el("small", { textContent: ` ${child.total}` }))));
+	const projectList = (list: TreeNode[]) => el("ul", {}, ...list.map((child) => {
+		const link = el("a", {
+			href: nodePath(child.id),
+			textContent: child.label,
+			onclick: (event) => {
+				if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+				event.preventDefault();
+				select(child.id);
+			},
+		});
+		return el("li", {}, link, el("small", { textContent: ` ${child.total}` }));
+	}));
 
 	if (node.type === "global") {
 		return panel.replaceChildren(
@@ -797,7 +865,7 @@ function showScope(node: TreeNode) {
 				"div",
 				{ className: "actions" },
 				...add,
-				el("button", { textContent: "What agents outside a project see", onclick: () => ((overviewOpen = true), showPanel()) }),
+				el("button", { textContent: "What agents outside a project see", onclick: () => select(node.id, "overview") }),
 			),
 		);
 	}
@@ -858,7 +926,7 @@ function showScope(node: TreeNode) {
 			"div",
 			{ className: "actions" },
 			...add,
-			el("button", { textContent: "What its agents see", onclick: () => ((overviewOpen = true), showPanel()) }),
+			el("button", { textContent: "What its agents see", onclick: () => select(node.id, "overview") }),
 		),
 		el("h2", { textContent: "Group" }),
 		el("div", { className: "actions" }, choice, name, el("button", { textContent: "Change group", onclick: change })),
@@ -872,8 +940,8 @@ async function showOverview(project: Project | null) {
 	const path = project ? `/api/projects/${encodeURIComponent(project.id)}/overview` : "/api/overview";
 	const result = await api<Overview>(path).catch((failure: unknown) => message(failure));
 	// A later selection may have finished first.
-	if (selected !== id || !overviewOpen) return;
-	const back = el("button", { textContent: "Back", onclick: () => ((overviewOpen = false), showPanel()) });
+	if (selected !== id || panelView !== "overview") return;
+	const back = el("button", { textContent: "Back", onclick: closePanelView });
 	if (typeof result === "string") return panel.replaceChildren(el("p", { className: "error", textContent: result }), back);
 	const { text, used, budget, omitted } = result;
 	const percent = Math.round((used / budget) * 100);
@@ -982,17 +1050,21 @@ function entryForm(entry: Entry | null, preset: Scope) {
 			const saved = entry
 				? await api<Entry>(`/api/entries/${entry.id}`, { method: "PUT", body: JSON.stringify({ ...body, expected_revision: entry.revision }) })
 				: await api<Entry>("/api/entries", { method: "POST", body: JSON.stringify({ ...body, scope: scope.value, key: key.value }) });
-			selected = `entry:${saved.id}`;
-			expanded.add(saved.scope);
-			for (const parent of ancestors(saved.scope)) expanded.add(parent);
+			if (form.isConnected) {
+				const id = `entry:${saved.id}`;
+				if (history.state?.from === nodePath(id)) history.back();
+				else setLocation(id, "detail", true);
+			}
 			await reload(saved.scope);
-			reveal(selected);
 			notify(entry ? `Saved #${saved.id} rev ${saved.revision}.` : `Created #${saved.id}.`);
 		} catch (failure) {
 			error.replaceChildren(message(failure));
 			const existing = failure instanceof ApiError ? failure.entry : undefined;
 			if (existing) {
-				error.append(" ", el("button", { type: "button", textContent: `Edit #${existing.id} instead`, onclick: () => entryForm(existing, existing.scope) }));
+				error.append(" ", el("button", { type: "button", textContent: `Edit #${existing.id} instead`, onclick: () => {
+					setLocation(`entry:${existing.id}`, "edit");
+					void reload().catch((failure: unknown) => notify(message(failure), true));
+				} }));
 			}
 		}
 	};
@@ -1015,7 +1087,7 @@ function entryForm(entry: Entry | null, preset: Scope) {
 			"div",
 			{ className: "actions" },
 			el("button", { type: "submit", className: "primary", textContent: entry ? "Save revision" : "Create entry" }),
-			el("button", { type: "button", textContent: "Cancel", onclick: () => void reload() }),
+			el("button", { type: "button", textContent: "Cancel", onclick: closePanelView }),
 		),
 		error,
 	);
@@ -1036,7 +1108,7 @@ filter.addEventListener("input", () => {
 	render();
 });
 showRetired.addEventListener("input", () => {
-	if (!showRetired.checked && selectedEntry()?.retired) selected = parents.get(selected) ?? "root";
+	if (!showRetired.checked && selectedEntry()?.retired) setLocation(parents.get(selected) ?? "root");
 	render();
 	showPanel();
 });
@@ -1047,7 +1119,7 @@ $<HTMLButtonElement>("expand").addEventListener("click", () => {
 $<HTMLButtonElement>("collapse").addEventListener("click", () => {
 	expanded.clear();
 	expanded.add("root");
-	if (!nodes.has(selected) || parents.get(selected) !== "root") selected = "root";
+	if (!nodes.has(selected) || parents.get(selected) !== "root") setLocation("root");
 	render("root");
 	fit();
 	showPanel();

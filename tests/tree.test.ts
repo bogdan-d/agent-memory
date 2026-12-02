@@ -16,7 +16,12 @@ test("the tree page lists projects and regroups them, validating group names and
 		fetch(url(`/api/projects/${id}/group`), { method: "PUT", headers: { origin, "content-type": "application/json" }, body: JSON.stringify(body) });
 
 	try {
-		expect(await (await fetch(server.url)).text()).toContain("<title>Agent memory tree</title>");
+		for (const path of ["/", "/global", "/global/new", "/ungrouped", "/group/shop", "/project/web/overview", "/entry/1/edit"]) {
+			const page = await fetch(url(path));
+			expect(page.status).toBe(200);
+			expect(await page.text()).toContain("<title>Agent memory tree</title>");
+		}
+		expect((await fetch(url("/api/missing"))).status).toBe(404);
 		expect(((await (await fetch(url("/api/projects"))).json()) as Project[]).map((project) => [project.id, project.group])).toEqual([
 			["api", null],
 			["web", "shop"],
