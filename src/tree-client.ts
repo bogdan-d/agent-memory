@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import { KINDS, type Kind } from "./schema";
+import { groupName, KINDS, type Kind } from "./schema";
 import type { Overview } from "./render";
 import type { Entry, Project, Scope } from "./store";
 
@@ -8,6 +8,7 @@ const canvas = $<SVGSVGElement>("canvas");
 const viewport = $<SVGGElement>("viewport");
 const linkLayer = $<SVGGElement>("links");
 const nodeLayer = $<SVGGElement>("nodes");
+const contextMenu = $<HTMLDivElement>("tree-menu");
 const panel = $<HTMLElement>("panel");
 const filter = $<HTMLInputElement>("filter");
 const showRetired = $<HTMLInputElement>("retired");
@@ -293,7 +294,7 @@ function showTreeTip(anchor: SVGGElement, node: TreeNode) {
 
 function bindTreeTip(anchor: SVGGElement, node: TreeNode) {
 	const queue = () => {
-		if (gesture || tipAnchor === anchor) return;
+		if (gesture || contextMenu.matches(":popover-open") || tipAnchor === anchor) return;
 		hideTreeTip();
 		tipAnchor = anchor;
 		tipTimer = window.setTimeout(() => void showTreeTip(anchor, node), 180);
@@ -320,7 +321,7 @@ function drawNode(node: TreeNode, width: number): SVGGElement {
 	if (node.orphan) classes.push("orphan");
 	if (node.match) classes.push("match");
 	if (text && !node.matchBelow) classes.push("dim");
-	const g = svg("g", { class: classes.join(" "), "data-id": node.id, tabindex: 0, role: "button" });
+	const g = svg("g", { class: classes.join(" "), "data-id": node.id, tabindex: 0, role: "button", "aria-haspopup": "menu" });
 	bindTreeTip(g, node);
 
 	if (node.entry) {
@@ -386,6 +387,7 @@ const linkPath = (from: Point, width: number, to: Point) => {
 
 // Redraws the tree. The anchor node keeps its place on screen, so the part being worked on does not jump.
 function render(anchor: string = selected) {
+	contextMenu.hidePopover();
 	hideTreeTip();
 	tree = build();
 	const next = layout(tree);
@@ -667,6 +669,109 @@ async function drop(id: string, target: string) {
 	else if (node?.project) await regroup(node.project, target === "ungrouped" ? null : target.slice(6));
 }
 
+// A context menu acts on the node under the pointer, independently of the open panel.
+function openTreeMenu(anchor: SVGGElement, node: TreeNode, x: number, y: number) {
+	hideTreeTip();
+	const display = (actions: TreeAction[], label: string) => {
+		const buttons = actions.map((action) => {
+			const button = actionButton({ ...action, run: () => {
+				contextMenu.hidePopover();
+				action.run();
+			} });
+			button.setAttribute("role", "menuitem");
+			button.tabIndex = -1;
+			return button;
+		});
+		contextMenu.replaceChildren(...buttons);
+		contextMenu.setAttribute("aria-label", label);
+		contextMenu.showPopover();
+		contextMenu.style.left = `${Math.max(4, Math.min(x, innerWidth - contextMenu.offsetWidth - 4))}px`;
+		contextMenu.style.top = `${Math.max(4, Math.min(y, innerHeight - contextMenu.offsetHeight - 4))}px`;
+		contextMenu.scrollTop = 0;
+		buttons[0]?.focus({ preventScroll: true });
+	};
+	const title = anchor.getAttribute("aria-label") ?? node.label;
+	const actions = [{ label: node.type === "root" ? "Open summary" : "Open details", run: () => select(node.id) },
+		...(node.entry ? entryActions(node.entry) : scopeActions(node))];
+	const choices = (label: string, items: TreeAction[]) => {
+		if (items.length) actions.push({ label, run: () => display([...items, { label: "Back", run: () => display(actions, title) }], label) });
+	};
+
+	const entry = node.entry;
+	if (entry) {
+		choices("Move to…", scopes.filter((scope) => scope !== entry.scope).map((scope) => ({
+			label: scope, run: () => void moveEntry(entry, scope),
+		})));
+	}
+	const project = node.project;
+	if (project) {
+		const groups: TreeAction[] = groupNames().filter((group) => group !== project.group).map((group) => ({
+			label: group, run: () => void regroup(project, group),
+		}));
+		if (project.group) groups.push({ label: "No group", run: () => void regroup(project, null) });
+		groups.push({ label: "New group…", run: () => {
+			const value = prompt("New group name (lowercase kebab-case)");
+			if (value === null) return;
+			const parsed = groupName.safeParse(value.trim());
+			if (parsed.success) void regroup(project, parsed.data);
+			else notify("Use a lowercase kebab-case group name of up to 40 characters.", true);
+		} });
+		choices("Change group…", groups);
+	}
+	if (node.type === "root" || node.type === "group" || node.type === "ungrouped") {
+		const children = node.type === "root" ? [...nodes.values()].filter((child) => child !== node && !child.entry)
+			: node.children.filter((child) => child.type === "project");
+		choices(node.type === "root" ? "Go to scope…" : "Open project…", children.map((child) => ({
+			label: node.type === "root" ? child.id : child.label, run: () => select(child.id),
+		})));
+	}
+	contextMenu.onkeydown = (event) => {
+		const buttons = [...contextMenu.querySelectorAll("button")];
+		const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+		switch (event.key) {
+			case "ArrowDown": buttons[(index + 1) % buttons.length]?.focus(); break;
+			case "ArrowUp": buttons[(index - 1 + buttons.length) % buttons.length]?.focus(); break;
+			case "Home": buttons[0]?.focus(); break;
+			case "End": buttons.at(-1)?.focus(); break;
+			case "Escape":
+				contextMenu.hidePopover();
+				anchor.focus({ preventScroll: true });
+				break;
+			case "Tab":
+				contextMenu.hidePopover();
+				anchor.focus({ preventScroll: true });
+				return;
+			default: return;
+		}
+		event.preventDefault();
+		event.stopPropagation();
+	};
+	display(actions, title);
+}
+
+function nodeMenu(event: MouseEvent | KeyboardEvent) {
+	const anchor = event.target instanceof Element ? event.target.closest<SVGGElement>("g.node") : null;
+	const node = nodes.get(anchor?.dataset.id ?? "");
+	if (!anchor || !node) return;
+	event.preventDefault();
+	endGesture(true);
+	const box = anchor.getBoundingClientRect();
+	const pointer = event instanceof MouseEvent && event.button === 2;
+	openTreeMenu(anchor, node, pointer ? event.clientX : box.left, pointer ? event.clientY : box.bottom);
+}
+
+canvas.addEventListener("contextmenu", nodeMenu);
+canvas.addEventListener("keydown", (event) => {
+	if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) nodeMenu(event);
+});
+function dismissOutsideMenu(event: Event) {
+	if (contextMenu.matches(":popover-open") && event.target instanceof Node && !contextMenu.contains(event.target)) contextMenu.hidePopover();
+}
+document.addEventListener("pointerdown", dismissOutsideMenu, true);
+document.addEventListener("focusin", dismissOutsideMenu);
+window.addEventListener("blur", () => contextMenu.hidePopover());
+window.addEventListener("resize", () => contextMenu.hidePopover());
+
 // Operations
 
 const fetchAll = () => Promise.all([api<Entry[]>("/api/entries"), api<Project[]>("/api/projects"), api<Scope[]>("/api/scopes")]);
@@ -833,8 +938,8 @@ async function retire(entry: Entry) {
 	}
 }
 
-async function remove(entry: Entry, revisions: number) {
-	if (!confirm(`Permanently delete #${entry.id} ${entry.title} and its ${revisions} revisions? This cannot be undone.`)) return;
+async function remove(entry: Entry) {
+	if (!confirm(`Permanently delete #${entry.id} ${entry.title} and its ${entry.revision} revisions? This cannot be undone.`)) return;
 	try {
 		await api<null>(`/api/entries/${entry.id}`, { method: "DELETE" });
 		if (selected === `entry:${entry.id}`) setLocation(entry.scope, "detail", true);
@@ -885,6 +990,34 @@ function scopeSelect(values: readonly string[], value: string) {
 	return select;
 }
 
+interface TreeAction {
+	label: string;
+	run: () => void;
+	className?: string;
+}
+
+function actionButton(action: TreeAction) {
+	return el("button", { type: "button", textContent: action.label, className: action.className ?? "", onclick: action.run });
+}
+
+function entryActions(entry: Entry): TreeAction[] {
+	return [
+		{ label: entry.retired ? "Edit and revive" : "Edit", run: () => select(`entry:${entry.id}`, "edit") },
+		entry.retired
+			? { label: "Delete permanently", className: "danger", run: () => void remove(entry) }
+			: { label: "Retire", run: () => void retire(entry) },
+	];
+}
+
+function scopeActions(node: TreeNode): TreeAction[] {
+	const actions: TreeAction[] = [];
+	if (addable(node)) actions.push({ label: "Add entry here", className: "primary", run: () => select(node.id, "new") });
+	if (node.type === "global" || node.project) {
+		actions.push({ label: node.project ? "What its agents see" : "What agents outside a project see", run: () => select(node.id, "overview") });
+	}
+	return actions;
+}
+
 async function showEntry(entry: Entry) {
 	const id = selected;
 	const history = await api<Entry[]>(`/api/entries/${entry.id}/history`).catch(() => [] as Entry[]);
@@ -900,10 +1033,7 @@ async function showEntry(entry: Entry) {
 		el(
 			"div",
 			{ className: "actions" },
-			el("button", { textContent: entry.retired ? "Edit and revive" : "Edit", onclick: () => select(id, "edit") }),
-			entry.retired
-				? el("button", { className: "danger", textContent: "Delete permanently", onclick: () => void remove(entry, history.length) })
-				: el("button", { textContent: "Retire", onclick: () => void retire(entry) }),
+			...entryActions(entry).map(actionButton),
 		),
 		...(targets.length
 			? [el("div", { className: "actions" }, "Move to ", destination, el("button", { textContent: "Move", onclick: () => void moveEntry(entry, destination.value as Scope) }))]
@@ -938,7 +1068,7 @@ function budgetSummary(project: Project | null, onUpdate?: () => void) {
 }
 
 function showScope(node: TreeNode) {
-	const add = addable(node) ? [el("button", { className: "primary", textContent: "Add entry here", onclick: () => select(node.id, "new") })] : [];
+	const actions = scopeActions(node).map(actionButton);
 	const children = (type: NodeType) => node.children.filter((child) => child.type === type);
 	const projectList = (list: TreeNode[]) => el("ul", {}, ...list.map((child) => {
 		const link = el("a", {
@@ -959,12 +1089,7 @@ function showScope(node: TreeNode) {
 			el("p", { textContent: "Read by every agent, in every project." }),
 			countsLine(node),
 			budgetSummary(null),
-			el(
-				"div",
-				{ className: "actions" },
-				...add,
-				el("button", { textContent: "What agents outside a project see", onclick: () => select(node.id, "overview") }),
-			),
+			el("div", { className: "actions" }, ...actions),
 		);
 	}
 	if (node.type === "ungrouped") {
@@ -982,7 +1107,7 @@ function showScope(node: TreeNode) {
 				? el("p", { textContent: `Read by the agents of its ${members.length} member ${members.length === 1 ? "project" : "projects"}.` })
 				: el("p", { className: "warning", textContent: "No member projects, so no agent reads these entries. Put a project in this group, or move the entries elsewhere." }),
 			countsLine(node),
-			el("div", { className: "actions" }, ...add),
+			el("div", { className: "actions" }, ...actions),
 			...(members.length ? [el("h2", { textContent: "Members" }), projectList(members)] : []),
 		);
 	}
@@ -1021,12 +1146,7 @@ function showScope(node: TreeNode) {
 		el("p", { textContent: `Its agents read its own entries, ${project.group ? `group:${project.group} and ` : ""}global.` }),
 		countsLine(node),
 		budgetSummary(project),
-		el(
-			"div",
-			{ className: "actions" },
-			...add,
-			el("button", { textContent: "What its agents see", onclick: () => select(node.id, "overview") }),
-		),
+		el("div", { className: "actions" }, ...actions),
 		el("h2", { textContent: "Group" }),
 		el("div", { className: "actions" }, choice, name, el("button", { textContent: "Change group", onclick: change })),
 		el("p", { className: "meta", textContent: "Or drag the project onto a group, or onto “no group”." }),
