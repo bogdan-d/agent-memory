@@ -108,6 +108,12 @@ bun inspect --port 9000
 
 `bun tree` opens the same editor on port 4871 by default. Both commands accept `--port`.
 
+### Desktop app
+
+`bun desktop` opens the same tree in a native window, with its server on a free loopback port that stops when the window closes. On Linux it needs GTK 4 and WebKitGTK 6.0 (`sudo pacman -S webkitgtk-6.0`, `sudo apt install libwebkitgtk-6.0-4`).
+
+`bun src/desktop.ts install` adds an `Agent memory` launcher to the application menu and the desktop. The launcher runs this checkout with the `bun` on your `PATH`, so run the install again after moving the repository.
+
 The page draws all memory as one left-to-right tree: `global`, then each group with its entries and member projects, then the projects in no group, each with its entries. Collapsed nodes show how many entries lie beneath them and a bar split by kind. Entries are listed as agents see them in their session-start overview: `[id]` and the full title, open handoffs first, then pinned entries, then the rest, newest first. Their dots are coloured by kind and pinned ones are ringed; retired entries stay hidden until you show them, and then come last. Groups whose entries no project reads, because the group has no members left, are marked and listed in the summary.
 
 - **Navigate:** scroll or drag the background to pan (Shift+scroll pans sideways), Ctrl+scroll or pinch to zoom, click a node to open it and its arrow to collapse it. Expand all, collapse all and fit act on the whole tree; fit never shrinks text below a readable size, so a tall tree shows its top and you scroll for the rest.

@@ -11,11 +11,13 @@
     "check": "bun check",
     "test": "bun test",
     "inspect": "bun src/cli.ts inspect",
-    "tree": "bun src/cli.ts tree"
+    "tree": "bun src/cli.ts tree",
+    "desktop": "bun src/desktop.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.1",
     "gpt-tokenizer": "^4.1.2",
+    "webview-bun": "^2.4.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
